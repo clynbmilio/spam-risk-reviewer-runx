@@ -2,6 +2,15 @@ name: Prove spam risk reviewer
 
 on:
   workflow_dispatch:
+    inputs:
+      public_url:
+        description: Live runx registry URL from runx.ai/x/publish
+        required: true
+        type: string
+      published_version:
+        description: Published runx registry version
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -35,12 +44,15 @@ jobs:
         run: npx --yes @runxhq/cli@0.6.2 doctor . --json | tee artifacts/doctor-output.json
 
       - name: Publish skill to runx registry
+        if: ${{ inputs.public_url == '' }}
         env:
+          RUNX_PUBLIC_API_TOKEN: ${{ secrets.RUNX_PUBLIC_API_TOKEN }}
           RUNX_RECEIPT_SIGN_KID: ${{ vars.RUNX_RECEIPT_SIGN_KID }}
           RUNX_RECEIPT_SIGN_ED25519_SEED_BASE64: ${{ secrets.RUNX_RECEIPT_SIGN_ED25519_SEED_BASE64 }}
           RUNX_RECEIPT_SIGN_ISSUER_TYPE: ci
         run: |
           set -euo pipefail
+          test -n "$RUNX_PUBLIC_API_TOKEN"
           test -n "$RUNX_RECEIPT_SIGN_KID"
           test -n "$RUNX_RECEIPT_SIGN_ED25519_SEED_BASE64"
           npx --yes @runxhq/cli@0.6.2 registry publish . \
@@ -86,7 +98,7 @@ jobs:
           RUNX_RECEIPT_VERIFY_ED25519_PUBLIC_KEY_BASE64="$PUBLIC_KEY" \
             npx --yes @runxhq/cli@0.6.2 verify --receipt "receipts/$RECEIPT_ID.json" --json \
             > artifacts/dogfood-receipt-verify-output.json
-          node scripts/verify-proof.mjs .
+          node scripts/verify-proof.mjs . "${{ inputs.public_url }}" "${{ inputs.published_version }}"
 
       - name: Prepare immutable proof bundle
         run: tar -czf spam-risk-reviewer-proof.tar.gz artifacts receipts published-receipts

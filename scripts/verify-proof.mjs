@@ -23,6 +23,17 @@ async function readJson(relativePath) {
   return parseJsonLoose(await readText(relativePath));
 }
 
+async function readJsonOptional(relativePath) {
+  try {
+    return await readJson(relativePath);
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
+}
+
 async function writeJson(relativePath, value) {
   await writeFile(path.join(root, relativePath), `${JSON.stringify(value, null, 2)}\n`, "utf8");
 }
@@ -48,7 +59,7 @@ const allowPacket = await readJson("artifacts/direct-allow-output.json");
 const blockPacket = await readJson("artifacts/direct-block-output.json");
 const revisePacket = await readJson("artifacts/direct-revise-output.json");
 const doctor = await readJson("artifacts/doctor-output.json");
-const publish = await readJson("artifacts/runx-publish-output.json");
+const publish = await readJsonOptional("artifacts/runx-publish-output.json");
 const harness = await readJson("artifacts/harness-output.json");
 const dogfood = await readJson("artifacts/dogfood-run-output.json");
 const verify = await readJson("artifacts/dogfood-receipt-verify-output.json");
@@ -63,16 +74,16 @@ assert.equal(verify.valid, true, "dogfood receipt must verify");
 
 const publicUrl = firstText(
   process.argv[3],
-  publish.registry?.publish?.public_url,
-  publish.publish?.public_url,
-  publish.public_url,
-  publish.url,
+  publish?.registry?.publish?.public_url,
+  publish?.publish?.public_url,
+  publish?.public_url,
+  publish?.url,
 );
 const publishedVersion = firstText(
   process.argv[4],
-  publish.registry?.publish?.version,
-  publish.publish?.version,
-  publish.version,
+  publish?.registry?.publish?.version,
+  publish?.publish?.version,
+  publish?.version,
 );
 assert.match(publicUrl, /^https?:\/\//, "registry publish must return public_url");
 
