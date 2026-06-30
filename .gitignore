@@ -1,0 +1,8 @@
+receipts-test-*/
+receipts/
+published-receipts/
+*.tar.gz
+*.local.json
+artifacts/*
+!artifacts/
+!artifacts/receipt-public-key.json

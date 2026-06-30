@@ -1,0 +1,107 @@
+name: Prove spam risk reviewer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out delivery
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Run direct fixture checks
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts receipts
+          RUNX_INPUTS_JSON='{"case_path":"fixtures/allowed-product-update.json","schema_path":"schemas/spam-risk-review.schema.json","minimum_confidence":0.72}' \
+            node tools/spam/risk_review/run.mjs > artifacts/direct-allow-output.json
+          RUNX_INPUTS_JSON='{"case_path":"fixtures/high-risk-cold-outreach.json","schema_path":"schemas/spam-risk-review.schema.json","minimum_confidence":0.80}' \
+            node tools/spam/risk_review/run.mjs > artifacts/direct-block-output.json
+          RUNX_INPUTS_JSON='{"case_path":"fixtures/missing-consent-newsletter.json","schema_path":"schemas/spam-risk-review.schema.json","minimum_confidence":0.74}' \
+            node tools/spam/risk_review/run.mjs > artifacts/direct-revise-output.json
+
+      - name: Validate governed skill
+        run: npx --yes @runxhq/cli@0.6.2 doctor . --json | tee artifacts/doctor-output.json
+
+      - name: Publish skill to runx registry
+        env:
+          RUNX_RECEIPT_SIGN_KID: ${{ vars.RUNX_RECEIPT_SIGN_KID }}
+          RUNX_RECEIPT_SIGN_ED25519_SEED_BASE64: ${{ secrets.RUNX_RECEIPT_SIGN_ED25519_SEED_BASE64 }}
+          RUNX_RECEIPT_SIGN_ISSUER_TYPE: ci
+        run: |
+          set -euo pipefail
+          test -n "$RUNX_RECEIPT_SIGN_KID"
+          test -n "$RUNX_RECEIPT_SIGN_ED25519_SEED_BASE64"
+          npx --yes @runxhq/cli@0.6.2 registry publish . \
+            --registry https://runx.ai \
+            --json | tee artifacts/runx-publish-output.json
+
+      - name: Run signed harness
+        env:
+          RUNX_RECEIPT_SIGN_KID: ${{ vars.RUNX_RECEIPT_SIGN_KID }}
+          RUNX_RECEIPT_SIGN_ED25519_SEED_BASE64: ${{ secrets.RUNX_RECEIPT_SIGN_ED25519_SEED_BASE64 }}
+          RUNX_RECEIPT_SIGN_ISSUER_TYPE: ci
+        run: |
+          set -euo pipefail
+          test -n "$RUNX_RECEIPT_SIGN_KID"
+          test -n "$RUNX_RECEIPT_SIGN_ED25519_SEED_BASE64"
+          npx --yes @runxhq/cli@0.6.2 harness . \
+            --receipt-dir "$GITHUB_WORKSPACE/receipts" \
+            --json | tee artifacts/harness-output.json
+
+      - name: Run dogfood invocation
+        env:
+          RUNX_RECEIPT_SIGN_KID: ${{ vars.RUNX_RECEIPT_SIGN_KID }}
+          RUNX_RECEIPT_SIGN_ED25519_SEED_BASE64: ${{ secrets.RUNX_RECEIPT_SIGN_ED25519_SEED_BASE64 }}
+          RUNX_RECEIPT_SIGN_ISSUER_TYPE: ci
+        run: |
+          set -euo pipefail
+          npx --yes @runxhq/cli@0.6.2 skill . \
+            --input "case_path=fixtures/high-risk-cold-outreach.json" \
+            --input "schema_path=schemas/spam-risk-review.schema.json" \
+            --input "minimum_confidence=0.80" \
+            --receipt-dir "$GITHUB_WORKSPACE/receipts" \
+            --json | tee artifacts/dogfood-run-output.json
+
+      - name: Verify receipt and delivery
+        run: |
+          set -euo pipefail
+          RECEIPT_ID="$(jq -r .receipt_id artifacts/dogfood-run-output.json)"
+          PUBLIC_KEY="$(jq -r .public_key_base64 artifacts/receipt-public-key.json)"
+          KID="$(jq -r .kid artifacts/receipt-public-key.json)"
+          test -n "$RECEIPT_ID"
+          test -f "receipts/$RECEIPT_ID.json"
+          RUNX_RECEIPT_VERIFY_KID="$KID" \
+          RUNX_RECEIPT_VERIFY_ED25519_PUBLIC_KEY_BASE64="$PUBLIC_KEY" \
+            npx --yes @runxhq/cli@0.6.2 verify --receipt "receipts/$RECEIPT_ID.json" --json \
+            > artifacts/dogfood-receipt-verify-output.json
+          node scripts/verify-proof.mjs .
+
+      - name: Prepare immutable proof bundle
+        run: tar -czf spam-risk-reviewer-proof.tar.gz artifacts receipts published-receipts
+
+      - name: Upload immutable workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: spam-risk-reviewer-proof
+          path: spam-risk-reviewer-proof.tar.gz
+          if-no-files-found: error
+
+      - name: Publish proof branch
+        run: |
+          git config user.name "Versy Proof Bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f artifacts published-receipts spam-risk-reviewer-proof.tar.gz
+          git commit -m "chore(proof): publish spam risk reviewer proof"
+          git push --force origin HEAD:proof
