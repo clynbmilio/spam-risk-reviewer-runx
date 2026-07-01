@@ -1,5 +1,8 @@
 ---
 name: spam-risk-reviewer
+description: Review outbound campaign inputs and emit a deterministic spam-risk verdict before send-as can clear its preflight.
+source:
+  type: agent
 ---
 # Spam Risk Reviewer
 

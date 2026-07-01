@@ -63,6 +63,7 @@ const publish = await readJsonOptional("artifacts/runx-publish-output.json");
 const harness = await readJson("artifacts/harness-output.json");
 const dogfood = await readJson("artifacts/dogfood-run-output.json");
 const verify = await readJson("artifacts/dogfood-receipt-verify-output.json");
+const prEvidence = (await readJsonOptional("artifacts/pr-evidence.json")) ?? {};
 
 assert.equal(allowPacket.review?.verdict, "allow", "allow fixture must return allow");
 assert.equal(blockPacket.review?.verdict, "block", "block fixture must return block");
@@ -98,10 +99,11 @@ await copyFile(receiptSource, path.join(root, portableReceiptPath));
 
 const artifactUrls = {
   public_url: publicUrl,
-  source_url: `${repoUrl}/tree/main`,
-  source_repo: repoUrl,
-  x_yaml: rawMain("X.yaml"),
-  skill_md: rawMain("SKILL.md"),
+  source_url: firstText(prEvidence.source_url, `${repoUrl}/tree/main`),
+  source_repo: firstText(prEvidence.source_repo, repoUrl),
+  pr_url: firstText(prEvidence.pr_url),
+  x_yaml: firstText(prEvidence.x_yaml, rawMain("X.yaml")),
+  skill_md: firstText(prEvidence.skill_md, rawMain("SKILL.md")),
   tool: rawMain("tools/spam/risk_review/run.mjs"),
   schema: rawMain("schemas/spam-risk-review.schema.json"),
   direct_allow_output: rawProof("artifacts/direct-allow-output.json"),
@@ -166,6 +168,7 @@ const evidence = {
   summary: "Deterministic runx spam-risk reviewer skill with allow, revise, and block coverage plus a sealed dogfood receipt that passes runx verify.",
   public_url: publicUrl,
   source_repo: repoUrl,
+  pr_url: artifactUrls.pr_url,
   artifact_urls: artifactUrls,
   dogfood: {
     case: "scraped-cold-outreach-block",
@@ -210,6 +213,10 @@ const evidence = {
       evidence: [artifactUrls.x_yaml, artifactUrls.skill_md],
     },
     {
+      criterion: "public PR against runxhq/runx",
+      evidence: [artifactUrls.pr_url],
+    },
+    {
       criterion: "real dogfood run with receipt",
       evidence: [artifactUrls.dogfood_run_output, artifactUrls.receipt, `runx:receipt:${receiptId}`],
     },
@@ -236,7 +243,8 @@ This delivery adds a governed runx skill named \`spam-risk-reviewer\`. It review
 ## Public Links
 
 - runx listing: ${publicUrl}
-- source repo: ${repoUrl}
+- source: ${artifactUrls.source_url}
+- PR: ${artifactUrls.pr_url || "not recorded"}
 - X.yaml: ${artifactUrls.x_yaml}
 - SKILL.md: ${artifactUrls.skill_md}
 - evidence JSON: ${artifactUrls.evidence_json}

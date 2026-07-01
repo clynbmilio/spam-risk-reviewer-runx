@@ -4,8 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       public_url:
-        description: Live runx registry URL from runx.ai/x/publish
-        required: true
+        description: Live runx registry URL from runx.ai/x/publish, or blank to publish from CI
+        required: false
+        default: ""
         type: string
       published_version:
         description: Published runx registry version
@@ -41,7 +42,7 @@ jobs:
             node tools/spam/risk_review/run.mjs > artifacts/direct-revise-output.json
 
       - name: Validate governed skill
-        run: npx --yes @runxhq/cli@0.6.2 doctor . --json | tee artifacts/doctor-output.json
+        run: npx --yes @runxhq/cli@0.6.13 doctor . --json | tee artifacts/doctor-output.json
 
       - name: Publish skill to runx registry
         if: ${{ inputs.public_url == '' }}
@@ -55,8 +56,8 @@ jobs:
           test -n "$RUNX_PUBLIC_API_TOKEN"
           test -n "$RUNX_RECEIPT_SIGN_KID"
           test -n "$RUNX_RECEIPT_SIGN_ED25519_SEED_BASE64"
-          npx --yes @runxhq/cli@0.6.2 registry publish . \
-            --registry https://runx.ai \
+          npx --yes @runxhq/cli@0.6.13 registry publish . \
+            --registry https://api.runx.ai \
             --json | tee artifacts/runx-publish-output.json
 
       - name: Run signed harness
@@ -68,7 +69,7 @@ jobs:
           set -euo pipefail
           test -n "$RUNX_RECEIPT_SIGN_KID"
           test -n "$RUNX_RECEIPT_SIGN_ED25519_SEED_BASE64"
-          npx --yes @runxhq/cli@0.6.2 harness . \
+          npx --yes @runxhq/cli@0.6.13 harness . \
             --receipt-dir "$GITHUB_WORKSPACE/receipts" \
             --json | tee artifacts/harness-output.json
 
@@ -79,7 +80,7 @@ jobs:
           RUNX_RECEIPT_SIGN_ISSUER_TYPE: ci
         run: |
           set -euo pipefail
-          npx --yes @runxhq/cli@0.6.2 skill . \
+          npx --yes @runxhq/cli@0.6.13 skill . \
             --input "case_path=fixtures/high-risk-cold-outreach.json" \
             --input "schema_path=schemas/spam-risk-review.schema.json" \
             --input "minimum_confidence=0.80" \
@@ -96,7 +97,7 @@ jobs:
           test -f "receipts/$RECEIPT_ID.json"
           RUNX_RECEIPT_VERIFY_KID="$KID" \
           RUNX_RECEIPT_VERIFY_ED25519_PUBLIC_KEY_BASE64="$PUBLIC_KEY" \
-            npx --yes @runxhq/cli@0.6.2 verify --receipt "receipts/$RECEIPT_ID.json" --json \
+            npx --yes @runxhq/cli@0.6.13 verify --receipt "receipts/$RECEIPT_ID.json" --json \
             > artifacts/dogfood-receipt-verify-output.json
           node scripts/verify-proof.mjs . "${{ inputs.public_url }}" "${{ inputs.published_version }}"
 
